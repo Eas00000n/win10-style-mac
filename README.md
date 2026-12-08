@@ -15,6 +15,10 @@ A Windows 10–style **File Explorer** and **Task Manager** for macOS. It is a s
 
 The File Explorer and Task Manager running side by side with other macOS apps (personal details blurred).
 
+Compared with Finder and Activity Monitor (left: this app, right: macOS):
+
+![Comparison with Finder and Activity Monitor](screenshots/desktop-comparison.jpg)
+
 ![This PC and drive properties](screenshots/desktop-drive-properties.jpg)
 ![Task Manager – Processes](screenshots/desktop-task-manager-processes.jpg)
 ![Task Manager – Performance](screenshots/desktop-task-manager-performance.jpg)
@@ -115,6 +119,10 @@ Needs the Xcode Command Line Tools (`xcode-select --install`).
 ### 实际使用截图
 
 文件资源管理器和任务管理器在真实 Mac 桌面上和其他应用一起运行（个人信息已打码）。
+
+和访达、活动监视器对比（左边是本 App，右边是 macOS 自带）：
+
+![和访达、活动监视器对比](screenshots/desktop-comparison.jpg)
 
 ![此电脑和磁盘属性](screenshots/desktop-drive-properties.jpg)
 ![任务管理器 · 进程](screenshots/desktop-task-manager-processes.jpg)
