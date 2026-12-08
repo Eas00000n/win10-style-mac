@@ -11,6 +11,14 @@ A Windows 10–style **File Explorer** and **Task Manager** for macOS. It is a s
 | ![Quick access](screenshots/en-fm-quick-access.png) | ![Dark mode](screenshots/en-fm-pictures-dark.png) |
 | ![Task Manager – CPU](screenshots/en-tm-cpu.png) | ![Task Manager – Disk](screenshots/en-tm-disk-dark.png) |
 
+## On a real Mac
+
+The File Explorer and Task Manager running side by side with other macOS apps (personal details blurred).
+
+![This PC and drive properties](screenshots/desktop-drive-properties.jpg)
+![Task Manager – Processes](screenshots/desktop-task-manager-processes.jpg)
+![Task Manager – Performance](screenshots/desktop-task-manager-performance.jpg)
+
 ## Features
 
 **File Explorer**
@@ -103,6 +111,14 @@ Needs the Xcode Command Line Tools (`xcode-select --install`).
 | ![大图标](screenshots/fm-large-icons.png) | ![详细信息（暗色）](screenshots/fm-details-dark.png) |
 | ![文件夹选项](screenshots/fm-folder-options-dark.png) | ![磁盘属性](screenshots/fm-drive-properties.png) |
 | ![任务管理器 · 性能](screenshots/tm-performance.png) | ![任务管理器 · 内存（暗色）](screenshots/tm-memory-dark.png) |
+
+### 实际使用截图
+
+文件资源管理器和任务管理器在真实 Mac 桌面上和其他应用一起运行（个人信息已打码）。
+
+![此电脑和磁盘属性](screenshots/desktop-drive-properties.jpg)
+![任务管理器 · 进程](screenshots/desktop-task-manager-processes.jpg)
+![任务管理器 · 性能](screenshots/desktop-task-manager-performance.jpg)
 
 ### 功能
 
