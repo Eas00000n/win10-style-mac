@@ -126,5 +126,5 @@ if [ "${1:-}" = "install" ]; then
   cp -R "$APP" /Applications/
   echo "✓ 已安装: /Applications/$APP_NAME.app（内含任务管理器）"
 else
-  echo "✓ 完成: $APP（内含任务管理器）"
+  echo "✓ 完成: ${APP}（内含任务管理器）"
 fi
