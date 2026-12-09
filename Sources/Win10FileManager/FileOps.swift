@@ -233,7 +233,9 @@ final class FileOps {
             job.scanning = false
 
             var created: [URL] = []
+            var copiedForUndo: [URL] = []
             var undoPairs: [(from: URL, to: URL)] = []
+            var removedDirectories: [URL] = []
             var errors: [String] = []
             var applyAll: ConflictChoice?
 
@@ -258,7 +260,10 @@ final class FileOps {
                 if Places.same(srcParent, dest) {
                     if kind == .move { job.doneItems += 1; continue }
                     let dst = self.copyName(for: src, in: dest)
-                    do { try self.copyTree(src, dst, job: job, conflict: { _ in .replace }); created.append(dst) } catch { errors.append(self.msg(src, error)) }
+                    do {
+                        try self.copyTree(src, dst, job: job, didCreate: { copiedForUndo.append($0) }, conflict: { _ in .replace })
+                        created.append(dst)
+                    } catch { errors.append(self.msg(src, error)) }
                     job.doneItems += 1
                     continue
                 }
@@ -286,20 +291,19 @@ final class FileOps {
                 }
                 if job.cancelled { break }
                 do {
-                    if kind == .move && !mergeDir && self.sameVolume(src, dest) {
-                        try self.fm.moveItem(at: src, to: dst)
-                        job.doneBytes += self.treeSize(dst, job: nil)
-                        undoPairs.append((src, dst))
-                        created.append(dst)
-                    } else {
-                        try self.copyTree(src, dst, job: job, conflict: { name in resolveConflict(name, remaining: 1) })
-                        if job.cancelled { break }
-                        created.append(dst)
-                        if kind == .move {
-                            try self.fm.removeItem(at: src)
-                            undoPairs.append((src, dst))
+                    if kind == .move {
+                        if mergeDir {
+                            _ = try self.mergeMoveDir(src, into: dst, job: job, moved: &undoPairs, removedDirs: &removedDirectories,
+                                                      conflict: { resolveConflict($0, remaining: 1) })
+                        } else {
+                            try self.moveItem(src, to: dst, job: job, moved: &undoPairs)
                         }
+                    } else {
+                        try self.copyTree(src, dst, job: job, didCreate: { copiedForUndo.append($0) },
+                                          conflict: { name in resolveConflict(name, remaining: 1) })
                     }
+                    if job.cancelled { break }
+                    created.append(dst)
                 } catch {
                     if !job.cancelled { errors.append(self.msg(src, error)) }
                 }
@@ -309,12 +313,15 @@ final class FileOps {
             DispatchQueue.main.async {
                 finished = true
                 dialog?.close()
-                if kind == .copy && !created.isEmpty {
-                    let c = created
+                if kind == .copy && !copiedForUndo.isEmpty {
+                    let c = copiedForUndo
                     self.registerUndo(L("复制")) { _ = self.trash(c) }
-                } else if kind == .move && !undoPairs.isEmpty {
+                } else if kind == .move && (!undoPairs.isEmpty || !removedDirectories.isEmpty) {
                     let pairs = undoPairs
+                    let directories = removedDirectories
                     self.registerUndo(L("移动")) {
+                        // Recreate emptied source directories top-down before moving items back.
+                        for dir in directories.reversed() { try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false) }
                         for p in pairs { try? FileManager.default.moveItem(at: p.to, to: p.from) }
                     }
                 }
@@ -347,29 +354,99 @@ final class FileOps {
         return total
     }
 
+    /// Moves a single item (file, package, or whole directory) to a non-existent `dst`.
+    private func moveItem(_ src: URL, to dst: URL, job: TransferJob, moved: inout [(from: URL, to: URL)]) throws {
+        job.currentName = src.lastPathComponent
+        if sameVolume(src, dst.deletingLastPathComponent()) {
+            try fm.moveItem(at: src, to: dst)
+            job.doneBytes += treeSize(dst, job: nil)
+        } else {
+            try copyTree(src, dst, job: job, conflict: { name in
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(EEXIST),
+                              userInfo: [NSLocalizedDescriptionKey: Lf("目标已包含一个名为“%@”的文件", name)])
+            })
+            if job.cancelled { return }
+            try fm.removeItem(at: src)
+        }
+        moved.append((src, dst))
+    }
+
+    /// Recursively merges directory `src` into existing directory `dst`, removing `src` only when emptied.
+    /// Returns `true` if `src` was emptied and removed.
+    private func mergeMoveDir(_ src: URL, into dst: URL, job: TransferJob, moved: inout [(from: URL, to: URL)], removedDirs: inout [URL], conflict: (String) -> ConflictChoice) throws -> Bool {
+        var keepBoth: [URL] = []
+        var hasRemaining = false
+        for child in try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil, options: []) {
+            if job.cancelled { return false }
+            let target = dst.appendingPathComponent(child.lastPathComponent)
+            if fm.fileExists(atPath: target.path) {
+                if isRealDir(child) && isRealDir(target) {
+                    if !(try mergeMoveDir(child, into: target, job: job, moved: &moved, removedDirs: &removedDirs, conflict: conflict)) {
+                        hasRemaining = true
+                    }
+                    continue
+                }
+                switch conflict(child.lastPathComponent) {
+                case .replace:
+                    try fm.removeItem(at: target)
+                    try moveItem(child, to: target, job: job, moved: &moved)
+                case .keepBoth:
+                    // Defer until siblings keep their original names so renamed copies don't collide with them.
+                    keepBoth.append(child)
+                case .skip:
+                    hasRemaining = true
+                    job.doneBytes += treeSize(child, job: nil)
+                case .cancel:
+                    job.cancelled = true
+                    return false
+                }
+            } else {
+                try moveItem(child, to: target, job: job, moved: &moved)
+            }
+        }
+        for child in keepBoth {
+            if job.cancelled { return false }
+            try moveItem(child, to: keepBothName(for: child.lastPathComponent, in: dst), job: job, moved: &moved)
+        }
+        guard !hasRemaining, !job.cancelled else { return false }
+        // Atomic rmdir ensures a directory that still holds entries is never deleted.
+        if rmdir(src.path) == 0 {
+            removedDirs.append(src)
+            return true
+        }
+        let code = errno
+        if code != ENOTEMPTY && code != EEXIST {
+            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+        }
+        return false
+    }
+
     /// Recursive copy; merges into existing folders, asks for file conflicts.
-    private func copyTree(_ src: URL, _ dst: URL, job: TransferJob, conflict: (String) -> ConflictChoice) throws {
+    private func copyTree(_ src: URL, _ dst: URL, job: TransferJob, didCreate: ((URL) -> Void)? = nil, conflict: (String) throws -> ConflictChoice) throws {
         if job.cancelled { return }
         let v = try? src.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey])
         let isDir = (v?.isDirectory ?? false) && !(v?.isSymbolicLink ?? false)
         if isDir && !(v?.isPackage ?? false) {
-            var isD: ObjCBool = false
-            if !fm.fileExists(atPath: dst.path, isDirectory: &isD) {
+            // Cross-volume moves must catch names that collide on a case-insensitive destination.
+            let merging = job.kind == .copy && fm.fileExists(atPath: dst.path)
+            if !merging {
                 try fm.createDirectory(at: dst, withIntermediateDirectories: false)
+                didCreate?(dst)
             }
             let kids = try fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil, options: [])
             for k in kids {
                 if job.cancelled { return }
                 var target = dst.appendingPathComponent(k.lastPathComponent)
                 if fm.fileExists(atPath: target.path) && !(isRealDir(k) && isRealDir(target)) {
-                    switch conflict(k.lastPathComponent) {
+                    switch try conflict(k.lastPathComponent) {
                     case .replace: try? fm.removeItem(at: target)
                     case .skip: continue
                     case .keepBoth: target = keepBothName(for: k.lastPathComponent, in: dst)
                     case .cancel: job.cancelled = true; return
                     }
                 }
-                try copyTree(k, target, job: job, conflict: conflict)
+                // A newly created folder is already recorded as a whole.
+                try copyTree(k, target, job: job, didCreate: merging ? didCreate : nil, conflict: conflict)
             }
             // copy folder metadata (dates etc)
             if let attrs = try? fm.attributesOfItem(atPath: src.path) {
@@ -378,6 +455,7 @@ final class FileOps {
         } else {
             job.currentName = src.lastPathComponent
             try copyFile(src, dst, job: job)
+            if !job.cancelled { didCreate?(dst) }
         }
     }
 
