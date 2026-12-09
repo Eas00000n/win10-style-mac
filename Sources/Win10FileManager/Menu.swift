@@ -110,7 +110,8 @@ final class PopupManager {
             guard let self else { return e }
             if let w = e.window, self.panels.contains(where: { $0 === w }) { return e }
             self.dismissAll()
-            return nil
+            // Forward outside right-clicks so the target view can open a new context menu immediately.
+            return e.type == .rightMouseDown ? e : nil
         }) { monitors.append(m) }
         if let m = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
             self?.dismissAll()
@@ -124,6 +125,8 @@ final class PopupManager {
         if let m = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel], handler: { [weak self] e in
             guard let self else { return e }
             if let w = e.window, self.panels.contains(where: { $0 === w }) { return e }
+            // Ignore zero-delta scrollWheel events (e.g. two-finger trackpad click cancel events).
+            guard e.scrollingDeltaX != 0 || e.scrollingDeltaY != 0 else { return e }
             self.dismissAll()
             return e
         }) { monitors.append(m) }
